@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>口令小隊 原型</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;color:#fff;touch-action:manipulation}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hud{position:fixed;pointer-events:none;font-size:14px;text-shadow:0 1px 3px #000}
+#hudL{left:calc(env(safe-area-inset-left) + 10px);top:8px;line-height:1.45}
+#hudR{right:calc(env(safe-area-inset-right) + 10px);top:8px;text-align:right;line-height:1.45;background:rgba(0,0,0,.35);padding:4px 8px;border-radius:8px}
+#heard{font-size:16px;font-weight:700}
+#btns{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 6px);display:none;justify-content:space-between;padding:0 calc(env(safe-area-inset-right) + 10px) 0 calc(env(safe-area-inset-left) + 10px);pointer-events:none}
+#btns .grp{display:flex;gap:8px;pointer-events:auto}
+.cb{width:15vh;height:15vh;min-width:58px;min-height:58px;max-width:92px;max-height:92px;border-radius:50%;border:3px solid rgba(255,255,255,.85);background:rgba(0,0,0,.55);color:#fff;font-size:clamp(20px,6vh,34px);font-weight:800;display:flex;align-items:center;justify-content:center;flex-direction:column;line-height:1}
+.cb small{font-size:10px;font-weight:400;opacity:.7;margin-top:2px}
+.cb:active,.cb.hit{background:#fff;color:#000}
+#topbtn{position:fixed;top:8px;left:50%;transform:translateX(-50%);display:none;pointer-events:auto;background:rgba(0,0,0,.4);border:1px solid #fff8;color:#fff;border-radius:14px;padding:3px 12px;font-size:13px}
+.panel{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:linear-gradient(#1b2a4a,#c96d3b);overflow:auto;padding:12px}
+.card{background:rgba(0,0,0,.55);border-radius:16px;padding:14px 18px;max-width:620px;width:100%;max-height:100%;overflow:auto}
+h1{margin:0 0 6px;font-size:28px;letter-spacing:4px}
+h2{margin:0 0 8px;font-size:20px}
+p{margin:4px 0;font-size:14px;opacity:.9}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;align-items:center}
+button.b{background:#fff;color:#000;border:0;border-radius:10px;padding:10px 16px;font-size:16px;font-weight:700}
+button.b.s{background:rgba(255,255,255,.2);color:#fff;border:1px solid #fff8}
+.grid{display:grid;grid-template-columns:auto 1fr auto auto;gap:6px 8px;align-items:center}
+.grid input{font-size:20px;padding:5px 8px;border-radius:8px;border:0;width:100%;min-width:60px;user-select:text;-webkit-user-select:text}
+label{font-size:14px}
+.err{color:#ffb4a8;font-size:13px;min-height:18px}
+#rot{position:fixed;inset:0;background:#000;display:none;align-items:center;justify-content:center;flex-direction:column;font-size:20px;z-index:99;text-align:center}
+@media (orientation:portrait){#rot.on{display:flex}}
+#testWord{font-size:72px;font-weight:900;text-align:center;margin:8px 0}
+#testLog{font-size:13px;max-height:120px;overflow:auto;opacity:.85}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="hudL" class="hud"></div>
+<div id="hudR" class="hud"><div id="heard">聽到：—</div><div id="lat">延遲：— ms</div><div id="micst"></div></div>
+<button id="topbtn">⏸ 選單</button>
+<div id="btns">
+  <div class="grp"><div class="cb" data-c="0"><span>走</span><small></small></div><div class="cb" data-c="3"><span>退</span><small></small></div></div>
+  <div class="grp"><div class="cb" data-c="2"><span>擋</span><small></small></div><div class="cb" data-c="1"><span>打</span><small></small></div></div>
+</div>
+
+<div id="menu" class="panel" style="display:flex"><div class="card">
+  <h1>口令小隊</h1>
+  <p>用嘴喊口令指揮剪影小隊。跟著下方鼓點喊，喊在拍子上＝<b>準！</b>（效果×1.5），連續 4 次準＝<b>狂熱</b> 10 秒（攻擊×2）。</p>
+  <p id="cmdHint"></p>
+  <div class="row">
+    <label><input type="radio" name="mode" value="voice"> 語音辨識</label>
+    <label><input type="radio" name="mode" value="loud"> 只聽大聲（拍手/喊＝打）</label>
+    <label><input type="radio" name="mode" value="button"> 只用按鈕</label>
+  </div>
+  <div class="row">
+    <button class="b" id="startBtn">▶ 開始（點一下開麥克風）</button>
+    <button class="b s" id="setBtn">自訂口令／設定</button>
+    <button class="b s" id="testBtn">語音測試 20 次</button>
+  </div>
+  <p id="support" style="font-size:12px;opacity:.7"></p>
+</div></div>
+
+<div id="settings" class="panel"><div class="card">
+  <h2>自訂口令</h2>
+  <p>打字，或按「錄音」說一次。同一個字不能配兩個技能。存在這支手機。</p>
+  <div class="grid" id="cmdGrid"></div>
+  <div class="err" id="setErr"></div>
+  <h2 style="margin-top:6px">設定</h2>
+  <div class="row"><label>判定寬度 ±<span id="winV"></span> 秒 <input type="range" id="win" min="0.1" max="0.4" step="0.05"></label></div>
+  <p style="font-size:12px">鼓點每 0.6 秒一拍：±0.3 以上等於「怎麼喊都準」。預設 ±0.2。</p>
+  <div class="row"><label><input type="checkbox" id="onset"> 用麥克風音量抓「開口那一瞬間」來判拍子（扣掉辨識延遲，較準；iPhone 預設關，可能跟語音辨識搶麥克風）</label></div>
+  <div class="row"><label>大聲門檻 <input type="range" id="loudTh" min="0.02" max="0.3" step="0.01"> <span id="loudV"></span></label></div>
+  <div class="row"><button class="b" id="saveBtn">儲存</button><button class="b s" id="resetBtn">恢復預設</button><button class="b s" id="backBtn">返回</button></div>
+</div></div>
+
+<div id="test" class="panel"><div class="card">
+  <h2>語音測試：看到字就喊（共 20 次）</h2>
+  <div id="testWord">—</div>
+  <p id="testInfo">按開始。每題 5 秒內要喊。</p>
+  <div class="row"><button class="b" id="testGo">開始測試</button><button class="b s" id="testBack">返回</button></div>
+  <div id="testLog"></div>
+</div></div>
+
+<div id="result" class="panel"><div class="card">
+  <h2 id="resTitle"></h2>
+  <div id="resBody"></div>
+  <div class="row"><button class="b" id="againBtn">再來一次</button><button class="b s" id="menuBtn">回選單</button></div>
+</div></div>
+
+<div id="rot" class="on">📱↻<br>請把手機轉橫向</div>
+
+<script>
+'use strict';
+// ====== 基本設定 ======
+const BEAT = 0.6;
+const NAMES = ['走','打','擋','退'];
+const DEFAULT_WORDS = ['走','打','擋','退'];
+const HOMO = { // 預設字的同音字（語音辨識常給錯字）
+  '走':['走','奏','揍','鄒','zou'],
+  '打':['打','大','達','搭','答','噠','嗒','da'],
+  '擋':['擋','當','黨','檔','党','盪','蕩','dang'],
+  '退':['退','腿','推','蛻','褪','頹','tui']
+};
+const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const $ = id => document.getElementById(id);
+
+const DEF_CFG = {words:DEFAULT_WORDS.slice(), mode: SR?'voice':'button', win:0.2, onset:!IS_IOS, loudTh:0.08};
+let cfg = loadCfg();
+function loadCfg(){ try{ const c=JSON.parse(localStorage.getItem('kouling_cfg')||'null'); if(c&&c.words&&c.words.length===4) return Object.assign({},DEF_CFG,c);}catch(e){} return JSON.parse(JSON.stringify(DEF_CFG)); }
+function saveCfg(){ localStorage.setItem('kouling_cfg', JSON.stringify(cfg)); }
+
+// ====== 畫布 ======
+const cv=$('cv'), ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1;
+function resize(){ DPR=Math.min(window.devicePixelRatio||1,2); W=innerWidth; H=innerHeight; cv.width=W*DPR; cv.height=H*DPR; ctx.setTransform(DPR,0,0,DPR,0,0); }
+addEventListener('resize',resize); resize();
+
+// ====== 聲音 ======
+let ac=null, master=null;
+function ensureAudio(){
+  if(!ac){ ac=new (window.AudioContext||window.webkitAudioContext)(); master=ac.createGain(); master.gain.value=0.8; master.connect(ac.destination); }
+  if(ac.state==='suspended') ac.resume();
+  // iOS 解鎖：播一個無聲 buffer
+  const b=ac.createBuffer(1,1,22050), s=ac.createBufferSource(); s.buffer=b; s.connect(master); s.start(0);
+}
+function drum(t, accent){
+  const o=ac.createOscillator(), g=ac.createGain();
+  o.type='sine'; o.frequency.setValueAtTime(accent?150:110,t); o.frequency.exponentialRampToValueAtTime(45,t+0.18);
+  g.gain.setValueAtTime(accent?0.9:0.6,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.25);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t+0.3);
+}
+function blip(freq,dur,vol,type){
+  if(!ac) return; const t=ac.currentTime, o=ac.createOscillator(), g=ac.createGain();
+  o.type=type||'square'; o.frequency.setValueAtTime(freq,t); g.gain.setValueAtTime(vol||0.15,t); g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t+dur+0.02);
+}
+function chant(){ // 狂熱時小兵一起喊（合成「嘿！」）
+  if(!ac) return; [330,415,494].forEach((f,i)=>{ const t=ac.currentTime+i*0.01, o=ac.createOscillator(), g=ac.createGain();
+  o.type='sawtooth'; o.frequency.setValueAtTime(f,t); o.frequency.linearRampToValueAtTime(f*0.8,t+0.18);
+  g.gain.setValueAtTime(0.06,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.22); o.connect(g); g.connect(master); o.start(t); o.stop(t+0.25); });
+}
+
+// ====== 麥克風音量（開口瞬間偵測 / 大聲模式）======
+let micStream=null, analyser=null, micBuf=null, noiseFloor=0.01, loudOn=false, lastOnset=-9, onsets=[], curRms=0;
+async function openMic(){
+  if(analyser) return true;
+  try{
+    micStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false}});
+    const src=ac.createMediaStreamSource(micStream); analyser=ac.createAnalyser(); analyser.fftSize=1024; micBuf=new Float32Array(analyser.fftSize);
+    src.connect(analyser); return true;
+  }catch(e){ setMic('麥克風被拒：'+e.name); return false; }
+}
+function closeMic(){ if(micStream){ micStream.getTracks().forEach(t=>t.stop()); } micStream=null; analyser=null; }
+function pollMic(now){
+  if(!analyser) return;
+  analyser.getFloatTimeDomainData(micBuf); let s=0; for(let i=0;i<micBuf.length;i++) s+=micBuf[i]*micBuf[i];
+  const rms=Math.sqrt(s/micBuf.length); curRms=rms;
+  const th = Math.max(cfg.loudTh, noiseFloor*4);
+  if(!loudOn && rms>th && now-lastOnset>0.25){ loudOn=true; lastOnset=now; onsets.push({t:now,used:false}); if(onsets.length>20) onsets.shift(); onOnset(now); }
+  else if(loudOn && rms<th*0.5){ loudOn=false; }
+  if(!loudOn) noiseFloor = noiseFloor*0.98 + Math.min(rms,0.05)*0.02;
+}
+
+// ====== 語音辨識 ======
+let rec=null, recWanted=false, recSeen={}, latencies=[], heardCount=0, matchedCount=0;
+function setMic(t){ $('micst').textContent=t; }
+function norm(s){ return (s||'').toLowerCase().replace(/[\s，。,.!！?？、~～「」"'…-]/g,''); }
+function aliasList(){
+  const L=[]; cfg.words.forEach((w,i)=>{ const nw=norm(w); if(!nw) return; L.push([nw,i]); if(nw===DEFAULT_WORDS[i]) HOMO[nw].forEach(h=>{ if(h!==nw) L.push([h,i]); }); });
+  // 自訂字若剛好是別的預設字的同音，以自訂字優先
+  const own=new Set(cfg.words.map(norm)); return L.filter(([a,i])=> !(own.has(a) && norm(cfg.words[i])!==a)).sort((a,b)=>b[0].length-a[0].length);
+}
+let ALIASES=aliasList();
+function parseCmds(text){
+  const t=norm(text), out=[]; let p=0;
+  while(p<t.length){ let hit=null; for(const [a,i] of ALIASES){ if(t.startsWith(a,p)){ hit=[a,i]; break; } } if(hit){ out.push(hit[1]); p+=hit[0].length; } else p++; }
+  return out;
+}
+function startRec(){
+  if(!SR){ setMic('此瀏覽器沒有語音辨識'); return false; }
+  recWanted=true; recSeen={};
+  if(rec){ try{rec.start();}catch(e){} return true; }
+  rec=new SR(); rec.lang='zh-TW'; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=3;
+  rec.onstart=()=>setMic('🎤 聆聽中');
+  rec.onresult=e=>{
+    const now=clock();
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const r=e.results[i]; let txt=r[0].transcript; let seq=parseCmds(txt);
+      if(r.isFinal && !seq.length){ for(let j=1;j<r.length;j++){ const s2=parseCmds(r[j].transcript); if(s2.length){ seq=s2; txt=r[j].transcript; break; } } }
+      const prev=recSeen[i]||0;
+      showHeard(txt, r.isFinal);
+      if(seq.length>prev){ for(let k=prev;k<seq.length;k++) onVoiceCmd(seq[k], now, txt); recSeen[i]=seq.length; }
+      if(r.isFinal){ heardCount++; }
+    }
+  };
+  rec.onerror=e=>{ setMic('辨識錯誤：'+e.error); if(e.error==='not-allowed'||e.error==='service-not-allowed'){ recWanted=false; setMic('語音不能用（'+e.error+'）→ 請用按鈕'); } };
+  rec.onend=()=>{ recSeen={}; if(recWanted){ setTimeout(()=>{ if(recWanted){ try{rec.start();}catch(e){} } },80); } else setMic('🎤 關閉'); };
+  try{ rec.start(); }catch(e){ setMic('啟動失敗：'+e.message); }
+  return true;
+}
+function stopRec(){ recWanted=false; if(rec){ try{rec.abort();}catch(e){} } }
+let lastHeardAt=0;
+function showHeard(txt,fin){ $('heard').textContent='聽到：'+(txt||'—')+(fin?'':'…'); lastHeardAt=clock(); }
+function showLat(ms,est){ $('lat').textContent='延遲：'+(ms==null?'—':Math.round(ms))+' ms'+(est?'(估)':'')+(latencies.length?'　平均 '+Math.round(avg(latencies))+' ms':''); }
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+
+// 語音口令 → 找出「開口瞬間」當判定時間
+function onVoiceCmd(ci, now, txt){
+  matchedCount++;
+  let t=now, lat=null, est=false;
+  if(analyser){ for(let k=onsets.length-1;k>=0;k--){ const o=onsets[k]; if(!o.used && now-o.t<1.8 && now-o.t>0.03){ o.used=true; t=o.t; lat=(now-o.t)*1000; break; } } }
+  if(lat==null){ const L = latencies.length?avg(latencies)/1000:0.45; t=now-L; lat=L*1000; est=true; }
+  else latencies.push(lat), latencies.length>30&&latencies.shift();
+  showLat(lat,est);
+  if(testState) testAnswer(ci, lat, est); else command(ci, t, 'voice');
+}
+function onOnset(t){ if(state==='play' && cfg.mode==='loud') command(1, t, 'loud'); if(state==='play'&&cfg.mode==='loud'){ $('heard').textContent='聽到：（大聲）'; } }
+
+// ====== 時鐘 ======
+const clock=()=>performance.now()/1000;
+let t0=0, acT0=0, nextBeat=0, outLat=0;
+
+// ====== 遊戲狀態 ======
+let state='menu', G=null;
+const SOLDIER_HP=40;
+function newGame(){
+  G={ sx:0, cam:0, soldiers:[0,1,2,3].map(i=>({hp:SOLDIER_HP,off:i*44,atk:0,dead:false,bub:0,hurt:0})), enemies:[], spears:[], fx:[], texts:[],
+      wave:0, waves:[{x:600,n:3},{x:1500,n:4},{x:2400,n:5},{x:3300,boss:true}], blockUntil:-9, fever:0, streak:0, perfect:0, total:0,
+      lastCmd:-9, lastCmdName:'', walkTo:0, moveV:0, flash:0, start:clock(), end:0, beatFlash:0, shake:0, cmdLog:[] };
+  G.walkTo=0;
+}
+function alive(){ return G.soldiers.filter(s=>!s.dead); }
+function front(){ return G.sx; }
+
+// 口令判定（按鈕/語音/大聲 共用）
+function command(ci, t, src){
+  if(state!=='play') return;
+  const now=clock();
+  if(now-G.lastCmd<0.35) return; // 「打打」「打啊」只算一次
+  G.lastCmd=now; G.total++;
+  // 最近的拍子（以玩家「聽到」的鼓聲時間為準）
+  const gt=t-t0-outLat; const k=Math.round(gt/BEAT); const off=gt-k*BEAT;
+  const perfect=Math.abs(off)<=cfg.win;
+  if(G.lastPerfectT && t-G.lastPerfectT>BEAT*5) G.streak=0;
+  if(perfect){ G.perfect++; if(G.fever<=0) G.streak++; G.lastPerfectT=t; G.flash=0.25; addText('準！',W/2,H*0.3,'#fff5a0',40); blip(880,0.08,0.12); }
+  else { G.streak=0; addText(off<0?'早了':'晚了',W/2,H*0.3,'#ccc',22); }
+  if(G.streak>=4 && G.fever<=0){ G.fever=10; G.streak=0; addText('狂熱！！',W/2,H*0.22,'#ff6',56); blip(523,0.1,0.15); setTimeout(()=>blip(784,0.2,0.15),100); }
+  const mul=(perfect?1.5:1);
+  G.cmdLog.push({ci,off,perfect,src});
+  if(G.fever>0){ G.soldiers.forEach(s=>s.bub=0.7); chant(); }
+  G.lastCmdName=cfg.words[ci];
+  const btn=document.querySelector('.cb[data-c="'+ci+'"]'); if(btn){ btn.classList.add('hit'); setTimeout(()=>btn.classList.remove('hit'),120); }
+  if(ci===0){ G.walkTo=Math.min(blockX(), G.sx+85*mul); }
+  else if(ci===3){ G.walkTo=Math.max(0, G.sx-90*mul); }
+  else if(ci===2){ G.blockUntil=now+2*mul; blip(300,0.1,0.1,'triangle'); }
+  else if(ci===1){
+    const dmg=5*mul*(G.fever>0?2:1);
+    alive().forEach((s,i)=>{ s.atk=0.35; const x0=G.sx-s.off;
+      const tgt=G.enemies.filter(e=>e.hp>0 && e.x-x0<330+s.off).sort((a,b)=>a.x-b.x)[0];
+      const tx = tgt? tgt.x : x0+260+Math.random()*40;
+      G.spears.push({x:x0+10,y:gy()-44,x0:x0+10,tx,t:0,dur:0.3+i*0.03,tgt,dmg}); });
+    blip(220,0.06,0.1,'sawtooth');
+  }
+}
+function blockX(){ const e=G.enemies.filter(e=>e.hp>0).sort((a,b)=>a.x-b.x)[0]; return e? e.x-(e.boss?95:48) : 1e9; }
+function gy(){ return Math.round(H*0.64); }
+function addText(s,x,y,c,size){ G.texts.push({s,x,y,c,size,t:0}); }
+
+function spawnWave(w){
+  if(w.boss){ G.enemies.push({x:G.sx+W*0.75, hp:650, max:650, boss:true, cd:2.5, tele:0, spd:30, hurt:0}); addText('大傢伙來了！',W/2,H*0.25,'#f88',36); }
+  else for(let i=0;i<w.n;i++) G.enemies.push({x:G.sx+W*0.7+i*58, hp:45, max:45, cd:1+Math.random(), spd:45, hurt:0});
+}
+
+function update(dt){
+  const now=clock(), g=G;
+  // 移動（走/退在一拍內完成）
+  const d=g.walkTo-g.sx; const lim=blockX(); if(g.walkTo>lim) g.walkTo=Math.max(g.sx,lim);
+  if(Math.abs(d)>0.5) g.sx+=Math.sign(d)*Math.min(Math.abs(d), 260*dt);
+  g.moving=Math.abs(d)>0.5;
+  // 波次
+  if(g.wave<g.waves.length && g.sx>=g.waves[g.wave].x && !g.enemies.some(e=>e.hp>0)){ spawnWave(g.waves[g.wave]); g.wave++; }
+  // 敵人
+  const blocking = now<g.blockUntil;
+  g.enemies.forEach((e,idx)=>{
+    if(e.hp<=0){ e.dieT=(e.dieT||0)+dt; return; }
+    e.hurt=Math.max(0,e.hurt-dt);
+    const reach=e.boss?110:46;
+    const ahead=g.enemies.filter(o=>o!==e&&o.hp>0&&o.x<e.x).sort((a,b)=>b.x-a.x)[0];
+    let stopX=g.sx+reach; if(ahead) stopX=Math.max(stopX, ahead.x+(ahead.boss?90:50));
+    if(e.x>stopX) e.x=Math.max(stopX, e.x-e.spd*dt);
+    const inRange = e.x-g.sx<=reach+4;
+    e.cd-=dt;
+    if(e.boss){
+      if(e.tele>0){ e.tele-=dt; if(e.tele<=0){ // 砸地：全隊受傷
+          const hit=inRange||e.x-g.sx<160; if(hit){ alive().forEach(s=>hurt(s, blocking?5:11)); g.shake=0.35; blip(70,0.3,0.3,'sawtooth'); }
+          e.cd=3; } }
+      else if(e.cd<=0 && e.x-g.sx<200){ e.tele=1.2; }
+    } else if(inRange && e.cd<=0){
+      e.cd=1.3; e.atk=0.25; const s=alive()[0]; if(s) hurt(s, blocking?2.5:5);
+    }
+    e.atk=Math.max(0,(e.atk||0)-dt);
+  });
+  if(g.hadEnemies && !g.enemies.some(e=>e.hp>0)){ g.hadEnemies=false; alive().forEach(s=>s.hp=Math.min(SOLDIER_HP,s.hp+12)); addText('喘口氣 +12',W/2,H*0.25,'#9f9',24); }
+  if(g.enemies.some(e=>e.hp>0)) g.hadEnemies=true;
+  g.enemies=g.enemies.filter(e=>e.hp>0||(e.dieT||0)<0.8);
+  // 長矛
+  g.spears.forEach(p=>{ p.t+=dt; if(p.tgt&&p.tgt.hp>0) p.tx=p.tgt.x; const k=Math.min(1,p.t/p.dur); p.x=p.x0+(p.tx-p.x0)*k;
+    if(k>=1&&!p.done){ p.done=true; if(p.tgt&&p.tgt.hp>0){ p.tgt.hp-=p.dmg; p.tgt.hurt=0.15; if(p.tgt.hp<=0){ blip(160,0.2,0.15,'sawtooth'); if(p.tgt.boss) win(); } } } });
+  g.spears=g.spears.filter(p=>p.t<p.dur+0.25);
+  g.soldiers.forEach(s=>{ s.atk=Math.max(0,s.atk-dt); s.bub=Math.max(0,s.bub-dt); s.hurt=Math.max(0,s.hurt-dt); });
+  g.fever=Math.max(0,g.fever-dt); g.flash=Math.max(0,g.flash-dt); g.shake=Math.max(0,g.shake-dt);
+  g.texts.forEach(t=>t.t+=dt); g.texts=g.texts.filter(t=>t.t<0.9);
+  g.cam += ((g.sx - W*0.32) - g.cam)*Math.min(1,dt*5);
+  if(!alive().length) lose();
+}
+function hurt(s,d){ s.hp-=d; s.hurt=0.2; if(s.hp<=0){ s.hp=0; s.dead=true; blip(90,0.3,0.2); } // 死了往前補位
+  let k=0; G.soldiers.forEach(o=>{ if(!o.dead){ o.off=k*44; k++; } }); }
+
+// ====== 繪圖 ======
+function drawBG(){
+  const g=G, gyv=gy();
+  const sky=ctx.createLinearGradient(0,0,0,gyv);
+  if(g&&g.fever>0){ sky.addColorStop(0,'#4a1460'); sky.addColorStop(1,'#ff9a3c'); }
+  else { sky.addColorStop(0,'#24375e'); sky.addColorStop(0.6,'#d9774a'); sky.addColorStop(1,'#f4c27a'); }
+  ctx.fillStyle=sky; ctx.fillRect(0,0,W,gyv+1);
+  // 太陽
+  ctx.fillStyle='rgba(255,230,170,.85)'; ctx.beginPath(); ctx.arc(W*0.78,gyv*0.62,gyv*0.16,0,7); ctx.fill();
+  const cam=g?g.cam:0;
+  // 遠山（視差）
+  ctx.fillStyle='rgba(60,30,40,.55)'; ctx.beginPath(); ctx.moveTo(0,gyv);
+  for(let x=0;x<=W+40;x+=40){ const wx=x+cam*0.2; ctx.lineTo(x, gyv-40-30*Math.sin(wx*0.006)-20*Math.sin(wx*0.017)); } ctx.lineTo(W,gyv); ctx.fill();
+  ctx.fillStyle='rgba(30,15,20,.8)'; ctx.beginPath(); ctx.moveTo(0,gyv);
+  for(let x=0;x<=W+30;x+=30){ const wx=x+cam*0.5; ctx.lineTo(x, gyv-14-12*Math.sin(wx*0.011)-8*Math.sin(wx*0.031)); } ctx.lineTo(W,gyv); ctx.fill();
+  // 地面
+  ctx.fillStyle='#0c0a0c'; ctx.fillRect(0,gyv,W,H-gyv);
+  // 終點旗
+  if(g){ const fx=3800-cam; if(fx>-20&&fx<W+20){ ctx.fillStyle='#000'; ctx.fillRect(fx,gyv-90,4,90); ctx.fillStyle='#b22'; ctx.beginPath(); ctx.moveTo(fx+4,gyv-90); ctx.lineTo(fx+40,gyv-78); ctx.lineTo(fx+4,gyv-66); ctx.fill(); } }
+}
+function drawSoldier(x,y,s,i,now){
+  const bob = Math.abs(Math.sin((now-t0)/BEAT*Math.PI))*3 + (G.moving?Math.abs(Math.sin(now*14+i))*3:0);
+  const by=y-30-bob, r=15;
+  ctx.save(); if(s.hurt>0) ctx.globalAlpha=0.5+0.5*Math.sin(now*60);
+  // 腳
+  ctx.strokeStyle='#000'; ctx.lineWidth=4; ctx.lineCap='round';
+  const sw=G.moving?Math.sin(now*14+i)*6:0;
+  ctx.beginPath(); ctx.moveTo(x-5,by+10); ctx.lineTo(x-6+sw,y); ctx.moveTo(x+5,by+10); ctx.lineTo(x+6-sw,y); ctx.stroke();
+  // 身體
+  ctx.fillStyle='#000'; ctx.beginPath(); ctx.ellipse(x,by,r,r*1.15,0,0,7); ctx.fill();
+  // 眼睛（白）
+  ctx.fillStyle='#fff'; ctx.beginPath(); ctx.ellipse(x+4,by-4,4.5,6,0,0,7); ctx.ellipse(x+12,by-4,3.5,5.5,0,0,7); ctx.fill();
+  ctx.fillStyle='#000'; ctx.beginPath(); ctx.arc(x+6,by-3,2,0,7); ctx.arc(x+13,by-3,1.7,0,7); ctx.fill();
+  // 長矛 / 手
+  const a = s.atk>0 ? -1.2 : -0.5;
+  if(!(s.atk>0.05)){ ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(x+8,by+6); const ex=x+8+Math.cos(a)*36, ey=by+6+Math.sin(a)*36; ctx.lineTo(ex,ey); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ex+Math.cos(a)*9,ey+Math.sin(a)*9); ctx.lineTo(ex+Math.cos(a+1.9)*5,ey+Math.sin(a+1.9)*5); ctx.lineTo(ex+Math.cos(a-1.9)*5,ey+Math.sin(a-1.9)*5); ctx.fill(); }
+  else { ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(x+6,by); ctx.lineTo(x+16,by-18); ctx.stroke(); }
+  // 盾
+  if(clock()<G.blockUntil){ ctx.fillStyle='#2b2b30'; ctx.strokeStyle='#888'; ctx.lineWidth=2; ctx.beginPath(); ctx.roundRect?ctx.roundRect(x+14,by-16,10,34,4):ctx.rect(x+14,by-16,10,34); ctx.fill(); ctx.stroke(); }
+  ctx.restore();
+  // 血條
+  ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(x-14,y+6,28,4); ctx.fillStyle=s.hp>15?'#7f7':'#f66'; ctx.fillRect(x-14,y+6,28*s.hp/SOLDIER_HP,4);
+  // 口令泡泡
+  if(s.bub>0){ ctx.globalAlpha=Math.min(1,s.bub*3); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.ellipse(x,by-34,16,12,0,0,7); ctx.fill(); ctx.fillStyle='#000'; ctx.font='bold 14px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(G.lastCmdName+'！',x,by-34); ctx.globalAlpha=1; }
+}
+function drawEnemy(e,x,y,now){
+  ctx.save(); const sc=e.boss?3.2:1; const dead=e.hp<=0;
+  if(dead){ ctx.globalAlpha=Math.max(0,1-e.dieT/0.8); y+=e.dieT*20; }
+  if(e.hurt>0) ctx.translate((Math.random()-.5)*4,0);
+  const by=y-30*sc-(e.boss&&e.tele>0?6:0), r=15*sc;
+  ctx.fillStyle='#000'; ctx.strokeStyle='#000'; ctx.lineWidth=4*sc*0.6; ctx.lineCap='round';
+  const sw = e.x>G.sx+(e.boss?115:50)? Math.sin(now*10)*5*sc:0;
+  ctx.beginPath(); ctx.moveTo(x-5*sc,by+10*sc); ctx.lineTo(x-6*sc+sw,y); ctx.moveTo(x+5*sc,by+10*sc); ctx.lineTo(x+6*sc-sw,y); ctx.stroke();
+  // 尖刺身體
+  ctx.beginPath(); for(let k=0;k<14;k++){ const a=k/14*Math.PI*2, rr=(k%2?r*1.05:r*1.3); ctx.lineTo(x+Math.cos(a)*rr, by+Math.sin(a)*rr*1.05); } ctx.closePath(); ctx.fill();
+  if(e.boss){ ctx.beginPath(); ctx.moveTo(x-r*0.6,by-r*0.9); ctx.lineTo(x-r*0.9,by-r*1.8); ctx.lineTo(x-r*0.2,by-r*1.0); ctx.moveTo(x+r*0.2,by-r*1.0); ctx.lineTo(x+r*0.5,by-r*1.9); ctx.lineTo(x+r*0.7,by-r*0.8); ctx.fill(); }
+  // 紅眼睛
+  const glow = e.boss&&e.tele>0;
+  ctx.fillStyle=glow?'#ff2':'#ff3b30'; ctx.shadowColor='#f00'; ctx.shadowBlur=glow?20:8;
+  ctx.beginPath(); ctx.ellipse(x-4*sc,by-4*sc,3.5*sc,5*sc,0,0,7); ctx.ellipse(x-12*sc,by-4*sc,3*sc,4.5*sc,0,0,7); ctx.fill(); ctx.shadowBlur=0;
+  // 棍棒
+  ctx.fillStyle='#000'; ctx.lineWidth=4*sc*0.7;
+  const ang = e.boss? (e.tele>0? -2.3 : -0.9) : (e.atk>0? -0.6 : -2.2);
+  const hx=x-8*sc, hy=by+4*sc;
+  const ex=hx-Math.cos(ang)*28*sc, ey=hy+Math.sin(ang)*28*sc; ctx.beginPath(); ctx.moveTo(hx,hy); ctx.lineTo(ex,ey); ctx.stroke(); ctx.beginPath(); ctx.arc(ex,ey,5*sc,0,7); ctx.fill();
+  ctx.restore();
+  if(!dead){ const bw=e.boss?120:28; ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(x-bw/2,y+6,bw,e.boss?7:4); ctx.fillStyle='#f55'; ctx.fillRect(x-bw/2,y+6,bw*e.hp/e.max,e.boss?7:4);
+    if(glow){ ctx.fillStyle='#ff4'; ctx.font='bold 20px sans-serif'; ctx.textAlign='center'; ctx.fillText('要砸了！快「'+cfg.words[2]+'」',x,by-r*2.1); } }
+}
+function drawBeatBar(now){
+  const cx=W/2, y=H-Math.min(60,H*0.12), half=Math.min(W*0.2,170);
+  ctx.fillStyle='rgba(0,0,0,.5)'; ctx.fillRect(cx-half,y-14,half*2,28);
+  // 判定區
+  const pxPerSec=half/ (BEAT*2.2);
+  ctx.fillStyle='rgba(255,240,150,.25)'; ctx.fillRect(cx-cfg.win*pxPerSec,y-14,cfg.win*2*pxPerSec,28);
+  const gt=now-t0-outLat;
+  for(let k=Math.floor(gt/BEAT)-2;k<Math.floor(gt/BEAT)+4;k++){
+    const dx=(k*BEAT-gt)*pxPerSec; if(Math.abs(dx)>half) continue;
+    const acc=k%4===0; ctx.fillStyle=acc?'#ffd36b':'#fff'; ctx.beginPath(); ctx.arc(cx+dx,y,acc?8:6,0,7); ctx.fill();
+  }
+  const ph=((gt%BEAT)+BEAT)%BEAT; const pulse=Math.max(0,1-ph/0.15);
+  ctx.strokeStyle=`rgba(255,255,255,${0.5+pulse*0.5})`; ctx.lineWidth=3+pulse*3; ctx.beginPath(); ctx.moveTo(cx,y-18); ctx.lineTo(cx,y+18); ctx.stroke();
+  ctx.font='bold 12px sans-serif'; ctx.textAlign='center'; ctx.fillStyle='#fff'; ctx.fillText('咚',cx,y-22);
+}
+function render(now){
+  ctx.save();
+  if(G&&G.shake>0) ctx.translate((Math.random()-.5)*10,(Math.random()-.5)*6);
+  drawBG();
+  if(G){
+    const y=gy();
+    G.enemies.forEach(e=>drawEnemy(e,e.x-G.cam,y,now));
+    G.soldiers.forEach((s,i)=>{ if(!s.dead) drawSoldier(G.sx-s.off-G.cam,y,s,i,now); });
+    // 長矛
+    ctx.strokeStyle='#000'; ctx.lineWidth=3;
+    G.spears.forEach(p=>{ const k=Math.min(1,p.t/p.dur); const arc=-Math.sin(k*Math.PI)*60; const x=p.x-G.cam, yy=p.y+arc+ (k*30);
+      ctx.beginPath(); ctx.moveTo(x-14,yy+ (k<0.5?6:-6)); ctx.lineTo(x+14,yy-(k<0.5?6:-6)); ctx.stroke(); });
+    if(G.fever>0){ ctx.fillStyle=`rgba(255,80,200,${0.08+0.06*Math.sin(now*12)})`; ctx.fillRect(0,0,W,H); }
+    if(G.flash>0){ ctx.fillStyle=`rgba(255,255,255,${G.flash*0.6})`; ctx.fillRect(0,0,W,H); }
+    G.texts.forEach(t=>{ ctx.globalAlpha=1-t.t/0.9; ctx.fillStyle=t.c; ctx.font=`900 ${t.size}px sans-serif`; ctx.textAlign='center'; ctx.lineWidth=5; ctx.strokeStyle='#000'; ctx.strokeText(t.s,t.x,t.y-t.t*30); ctx.fillText(t.s,t.x,t.y-t.t*30); ctx.globalAlpha=1; });
+    if(state==='play') drawBeatBar(now);
+  }
+  ctx.restore();
+}
+function hud(now){
+  if(!G) return;
+  const el=Math.max(0,(G.end||now)-G.start);
+  const hp=G.soldiers.reduce((a,s)=>a+s.hp,0);
+  $('hudL').innerHTML=`⏱ ${el.toFixed(0)} 秒　波 ${Math.min(G.wave,4)}/4<br>小隊 ${alive().length}/4　血 ${Math.ceil(hp)}<br>準 ${G.perfect} 次　連準 ${G.streak}/4`+(G.fever>0?`<br><b style="color:#ff6">狂熱 ${G.fever.toFixed(1)} 秒（攻擊×2）</b>`:'');
+}
+
+// ====== 主迴圈 ======
+let lastT=clock();
+function loop(){
+  const now=clock(), dt=Math.min(0.05,now-lastT); lastT=now;
+  pollMic(now);
+  if(state==='play'){
+    // 排鼓點
+    while(ac && acT0 + nextBeat*BEAT < ac.currentTime + 0.25){ drum(acT0+nextBeat*BEAT, nextBeat%4===0); nextBeat++; }
+    update(dt); hud(now);
+  }
+  if(state==='test') testTick(now);
+  render(now);
+  requestAnimationFrame(loop);
+}
+
+// ====== 開局 / 結束 ======
+async function startGame(){
+  ensureAudio();
+  ALIASES=aliasList();
+  newGame();
+  setMic(''); $('heard').textContent='聽到：—'; showLat(null);
+  if(cfg.mode==='voice'){ if(cfg.onset) await openMic(); startRec(); }
+  else if(cfg.mode==='loud'){ const ok=await openMic(); setMic(ok?'👏 拍手或大喊＝'+cfg.words[1]:'麥克風不能用→按鈕'); }
+  else { closeMic(); setMic('只用按鈕'); }
+  hidePanels(); $('btns').style.display='flex'; $('topbtn').style.display='block';
+  refreshBtnLabels();
+  outLat = (ac.outputLatency||ac.baseLatency||0);
+  t0=clock()+0.6; acT0=ac.currentTime+0.6; nextBeat=0; G.start=t0;
+  state='play';
+}
+function endGame(){ state='over'; G.end=clock(); stopRec(); $('btns').style.display='none'; $('topbtn').style.display='none'; }
+function stats(){
+  const el=(G.end-G.start); const voice=G.cmdLog.filter(c=>c.src==='voice').length;
+  return `<p>花了 <b>${el.toFixed(1)}</b> 秒　準 <b>${G.perfect}</b> 次 / 共下 ${G.total} 個口令</p>
+  <p>語音觸發 ${voice} 次`+(latencies.length?`　平均辨識延遲 ${Math.round(avg(latencies))} ms（${latencies.length} 筆實測）`:'')+`</p>
+  <p>存活小兵 ${alive().length}/4</p>`;
+}
+function win(){ if(state!=='play') return; endGame(); setTimeout(()=>showResult('🏆 勝利！打倒大傢伙'),900); }
+function lose(){ if(state!=='play') return; endGame(); setTimeout(()=>showResult('💀 小隊全滅'),700); }
+function showResult(t){ $('resTitle').textContent=t; $('resBody').innerHTML=stats(); showPanel('result'); }
+
+// ====== 介面 ======
+function hidePanels(){ ['menu','settings','test','result'].forEach(id=>$(id).style.display='none'); }
+function showPanel(id){ hidePanels(); $(id).style.display='flex'; if(id==='menu') refreshMenu(); }
+function refreshBtnLabels(){ document.querySelectorAll('.cb').forEach(b=>{ const c=+b.dataset.c; b.querySelector('span').textContent=cfg.words[c]; b.querySelector('small').textContent=cfg.words[c]!==NAMES[c]?NAMES[c]:''; }); }
+function refreshMenu(){
+  document.querySelectorAll('input[name=mode]').forEach(r=>r.checked=(r.value===cfg.mode));
+  $('cmdHint').innerHTML='口令：'+cfg.words.map((w,i)=>`<b>「${w}」</b>=${['前進','攻擊','舉盾','後退'][i]}`).join('　');
+  $('support').textContent=(SR?'✅ 這個瀏覽器有語音辨識（Web Speech API）':'⚠️ 這個瀏覽器沒有語音辨識 → 請用「只聽大聲」或按鈕')+(IS_IOS?'｜iPhone：需在「設定→Siri」開啟聽寫/Siri 才能辨識':'');
+}
+document.querySelectorAll('input[name=mode]').forEach(r=>r.onchange=()=>{ cfg.mode=r.value; saveCfg(); });
+$('startBtn').onclick=startGame;
+$('againBtn').onclick=startGame;
+$('menuBtn').onclick=()=>{ state='menu'; showPanel('menu'); };
+$('topbtn').onclick=()=>{ endGame(); state='menu'; showPanel('menu'); };
+document.querySelectorAll('.cb').forEach(b=>{
+  const fire=e=>{ e.preventDefault(); ensureAudio(); command(+b.dataset.c, clock(), 'button'); };
+  b.addEventListener('touchstart',fire,{passive:false}); b.addEventListener('mousedown',fire);
+});
+addEventListener('keydown',e=>{ const m={ArrowRight:0,KeyD:0,KeyJ:1,Space:1,ArrowUp:2,KeyW:2,ArrowLeft:3,KeyA:3}[e.code]; if(m!=null&&state==='play'){ e.preventDefault(); command(m,clock(),'button'); } });
+
+// 設定頁
+let draft=null;
+function buildSettings(){
+  draft=cfg.words.slice();
+  const g=$('cmdGrid'); g.innerHTML='';
+  ['走（前進）','打（攻擊）','擋（舉盾）','退（後退）'].forEach((n,i)=>{
+    g.insertAdjacentHTML('beforeend',`<span>${n}</span><input id="w${i}" maxlength="4" value="${draft[i]}"><button class="b s" id="r${i}">🎤 錄音</button><span id="rs${i}" style="font-size:12px;width:60px"></span>`);
+  });
+  for(let i=0;i<4;i++){ $('w'+i).oninput=e=>{ draft[i]=e.target.value; validate(); }; $('r'+i).onclick=()=>recordWord(i); }
+  $('win').value=cfg.win; $('winV').textContent=cfg.win; $('win').oninput=e=>$('winV').textContent=e.target.value;
+  $('onset').checked=cfg.onset; $('loudTh').value=cfg.loudTh; $('loudV').textContent=cfg.loudTh; $('loudTh').oninput=e=>$('loudV').textContent=e.target.value;
+  validate();
+}
+function validate(){
+  const n=draft.map(norm); let err='';
+  if(n.some(x=>!x)) err='每個技能都要有字';
+  else { for(let i=0;i<4;i++) for(let j=i+1;j<4;j++){ if(n[i]===n[j]) err=`「${draft[i]}」不能同時配「${NAMES[i]}」和「${NAMES[j]}」`; else if(n[i].includes(n[j])||n[j].includes(n[i])) err=err||`「${draft[i]}」和「${draft[j]}」互相包含，會分不清`; } }
+  $('setErr').textContent=err; $('saveBtn').disabled=!!err; $('saveBtn').style.opacity=err?0.4:1; return !err;
+}
+let wordRec=null;
+function recordWord(i){
+  if(!SR){ $('rs'+i).textContent='不支援，請打字'; return; }
+  ensureAudio(); stopRec();
+  if(wordRec){ try{wordRec.abort();}catch(e){} }
+  wordRec=new SR(); wordRec.lang='zh-TW'; wordRec.continuous=false; wordRec.interimResults=false; wordRec.maxAlternatives=1;
+  $('rs'+i).textContent='請說…';
+  wordRec.onresult=e=>{ const t=norm(e.results[0][0].transcript).slice(0,4); if(t){ draft[i]=t; $('w'+i).value=t; $('rs'+i).textContent='聽到 '+t; validate(); } };
+  wordRec.onerror=e=>{ $('rs'+i).textContent='失敗:'+e.error; };
+  wordRec.onend=()=>{ if($('rs'+i).textContent==='請說…') $('rs'+i).textContent='沒聽到'; };
+  try{ wordRec.start(); }catch(e){ $('rs'+i).textContent='失敗'; }
+}
+$('setBtn').onclick=()=>{ buildSettings(); showPanel('settings'); };
+$('saveBtn').onclick=()=>{ if(!validate()) return; cfg.words=draft.map(w=>norm(w)); cfg.win=+$('win').value; cfg.onset=$('onset').checked; cfg.loudTh=+$('loudTh').value; saveCfg(); ALIASES=aliasList(); refreshBtnLabels(); showPanel('menu'); };
+$('resetBtn').onclick=()=>{ draft=DEFAULT_WORDS.slice(); for(let i=0;i<4;i++) $('w'+i).value=draft[i]; $('win').value=0.2; $('winV').textContent=0.2; $('onset').checked=!IS_IOS; validate(); };
+$('backBtn').onclick=()=>showPanel('menu');
+
+// 語音測試（驗收用：喊 20 次認對幾次、平均延遲）
+let testState=null;
+$('testBtn').onclick=()=>{ showPanel('test'); $('testWord').textContent='—'; $('testLog').innerHTML=''; $('testInfo').textContent=SR?'按開始。每題 5 秒內要喊。':'這個瀏覽器沒有語音辨識，無法測試。'; };
+$('testBack').onclick=()=>{ testState=null; stopRec(); state='menu'; showPanel('menu'); };
+$('testGo').onclick=async()=>{
+  if(!SR) return; ensureAudio(); ALIASES=aliasList();
+  if(cfg.onset) await openMic();
+  testState={n:0,ok:0,lats:[],cur:-1,deadline:0,log:[]}; state='test'; startRec(); nextTest();
+};
+function nextTest(){ const s=testState; if(s.n>=20){ finishTest(); return; } s.cur=Math.floor(Math.random()*4); s.n++; s.deadline=clock()+5; s.answered=false; $('testWord').textContent=cfg.words[s.cur]; $('testInfo').textContent=`第 ${s.n}/20 題：喊「${cfg.words[s.cur]}」　目前認對 ${s.ok}`; blip(660,0.05,0.08); }
+function testAnswer(ci,lat,est){ const s=testState; if(!s||s.answered||s.cur<0) return; s.answered=true; const ok=ci===s.cur; if(ok) s.ok++; s.lats.push(lat);
+  $('testLog').insertAdjacentHTML('afterbegin',`<div>${s.n}. 要「${cfg.words[s.cur]}」→ 認成「${cfg.words[ci]}」${ok?'✅':'❌'} ${Math.round(lat)}ms${est?'(估)':''}</div>`); setTimeout(nextTest,700); }
+function testTick(now){ const s=testState; if(!s||s.answered||s.cur<0) return; if(now>s.deadline){ s.answered=true; $('testLog').insertAdjacentHTML('afterbegin',`<div>${s.n}. 要「${cfg.words[s.cur]}」→ 沒聽到 ❌</div>`); setTimeout(nextTest,300); } }
+function finishTest(){ const s=testState; testState=null; stopRec(); state='menu'; const a=s.lats.length?Math.round(avg(s.lats)):'—';
+  $('testWord').textContent=`${s.ok}/20`; $('testInfo').innerHTML=`認對 <b>${s.ok}/20</b>　平均延遲 <b>${a} ms</b>（開口→辨識出字）｜${navigator.userAgent.match(/(iPhone|Android|Chrome\/\d+|Safari\/\d+)/g)?.join(' ')||''}`; }
+
+// 直向提示
+function checkRot(){ $('rot').classList.toggle('on', innerHeight>innerWidth); }
+addEventListener('resize',checkRot); checkRot();
+refreshMenu(); refreshBtnLabels();
+window.__K={get G(){return G}, get t0(){return t0}, get outLat(){return outLat}, command, clock, cfg};
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
